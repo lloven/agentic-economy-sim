@@ -1,0 +1,268 @@
+# _targets.R
+# ---------------------------------------------------------------------------
+# Targets pipeline for the simulation study.
+#
+# Paper: "Real-Time AI Service Economy: A Framework for Agentic Computing
+#         Across the Continuum" -- IEEE Transactions on Services Computing.
+#
+# Usage:
+#   targets::tar_make()           # run the full pipeline
+#   targets::tar_visnetwork()     # visualise the DAG of targets
+#   targets::tar_outdated()       # check what needs to be rebuilt
+#   targets::tar_read(exp1_summary_table)  # load a result
+# ---------------------------------------------------------------------------
+
+library(targets)
+library(tarchetypes)
+library(tidyverse)
+
+tar_option_set(
+  packages = c("tidyverse", "RColorBrewer", "patchwork", "scales", "future")
+)
+
+# Auto-source all R/ files (sim_helpers, sim_market, experiments, plots)
+purrr::walk(list.files("R", full.names = TRUE, pattern = "\\.[Rr]$"), source)
+
+# ===========================================================================
+# Simulation parameters (see Table V in the paper)
+# ===========================================================================
+graph_types    <- c("linear", "tree", "sp", "entangled")
+load_levels    <- c("low", "medium", "high")
+n_agents       <- 50L
+n_rounds       <- 200L
+n_seeds        <- 10L
+task_deadlines <- c(100L, 150L, 200L)      # ms; paper Table V
+lambda_l       <- 0.005                     # per-ms latency decay; delta(T) = exp(-0.005*T)
+integ_efficiency_sp  <- 0.75                # integrator efficiency factor for SP topology
+integ_efficiency_ent <- 0.85                # integrator efficiency factor for entangled topology
+integ_eta      <- 0.15                      # integrator slice price step size
+
+# IEEE TSC figure dimensions (single-column ~3.5 in, 600 dpi)
+fig_width  <- 3.5
+fig_height <- 2.8
+fig_dpi    <- 600
+
+
+list(
+
+  # ===========================================================================
+  # Experiment 1: DAG topology x load
+  # ===========================================================================
+  tar_target(
+    exp1_param_grid,
+    crossing(
+      graph_type = graph_types,
+      load_level = load_levels,
+      seed       = seq_len(n_seeds)
+    )
+  ),
+  tar_target(
+    exp1_results_raw,
+    exp1_run_single(
+      graph_type       = exp1_param_grid$graph_type,
+      load_level       = exp1_param_grid$load_level,
+      seed             = exp1_param_grid$seed,
+      n_agents         = n_agents,
+      n_rounds         = n_rounds,
+      deadlines        = task_deadlines,
+      lambda_l_default = lambda_l
+    ),
+    pattern   = map(exp1_param_grid),
+    iteration = "vector"
+  ),
+  tar_target(exp1_summary_table, exp1_aggregate(exp1_results_raw)),
+
+  # ===========================================================================
+  # Experiment 2: Agent scaling x topology
+  # ===========================================================================
+  tar_target(
+    exp2_param_grid,
+    tidyr::expand_grid(
+      graph_type = c("tree", "sp", "entangled"),
+      N          = seq(10, 60, by = 10),
+      seed       = seq_len(n_seeds),
+      load_level = "medium"
+    )
+  ),
+  tar_target(
+    exp2_results_raw,
+    exp2_run_single(
+      N                = exp2_param_grid$N,
+      load_level       = exp2_param_grid$load_level,
+      seed             = exp2_param_grid$seed,
+      graph_type       = exp2_param_grid$graph_type,
+      n_rounds         = n_rounds,
+      deadlines        = task_deadlines,
+      lambda_l_default = lambda_l
+    ),
+    pattern   = map(exp2_param_grid),
+    iteration = "vector"
+  ),
+  tar_target(exp2_summary_table, exp2_aggregate(exp2_results_raw)),
+
+  # ===========================================================================
+  # Experiment 3: Governance policies
+  # ===========================================================================
+  tar_target(
+    exp3_param_grid,
+    tidyr::expand_grid(
+      policy     = c("none", "moderate", "strict"),
+      graph_type = c("tree", "entangled"),
+      load_level = c("medium", "high"),
+      N          = n_agents,
+      seed       = seq_len(n_seeds)
+    )
+  ),
+  tar_target(
+    exp3_results_raw,
+    exp3_run_single(
+      policy           = exp3_param_grid$policy,
+      graph_type       = exp3_param_grid$graph_type,
+      load_level       = exp3_param_grid$load_level,
+      N                = exp3_param_grid$N,
+      seed             = exp3_param_grid$seed,
+      n_rounds         = n_rounds,
+      deadlines        = task_deadlines,
+      lambda_l_default = lambda_l
+    ),
+    pattern   = map(exp3_param_grid),
+    iteration = "vector"
+  ),
+  tar_target(exp3_summary_table, exp3_aggregate(exp3_results_raw)),
+
+  # ===========================================================================
+  # Experiment 4: Naive vs hybrid architecture
+  # ===========================================================================
+  tar_target(
+    exp4_param_grid,
+    tidyr::expand_grid(
+      architecture = c("naive", "hybrid"),
+      graph_type   = c("sp", "entangled"),
+      load_level   = c("medium", "high"),
+      N            = c(20L, 40L, 60L, 80L),
+      seed         = seq_len(n_seeds)
+    )
+  ),
+  tar_target(
+    exp4_results_raw,
+    exp4_run_single(
+      architecture     = exp4_param_grid$architecture,
+      graph_type       = exp4_param_grid$graph_type,
+      load_level       = exp4_param_grid$load_level,
+      N                = exp4_param_grid$N,
+      seed             = exp4_param_grid$seed,
+      n_rounds         = n_rounds,
+      deadlines        = task_deadlines,
+      lambda_l_default = lambda_l,
+      integ_efficiency = ifelse(
+        exp4_param_grid$graph_type == "sp",
+        integ_efficiency_sp,
+        integ_efficiency_ent
+      ),
+      integ_eta        = integ_eta
+    ),
+    pattern   = map(exp4_param_grid),
+    iteration = "vector"
+  ),
+  tar_target(exp4_summary_table, exp4_aggregate(exp4_results_raw)),
+
+  # ===========================================================================
+  # Figures: Experiment 1
+  # ===========================================================================
+  tar_target(exp1_plot_combined, make_exp1_combined(exp1_summary_table)),
+  tar_target(
+    exp1_fig_combined,
+    {
+      dir.create("fig/exp1", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp1/exp1_combined.pdf", exp1_plot_combined,
+             width = fig_width, height = fig_height, dpi = fig_dpi)
+      "fig/exp1/exp1_combined.pdf"
+    },
+    format = "file"
+  ),
+  tar_target(
+    exp1_png_combined,
+    {
+      dir.create("fig/exp1", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp1/exp1_combined.png", exp1_plot_combined,
+             width = fig_width, height = fig_height, dpi = 200)
+      "fig/exp1/exp1_combined.png"
+    },
+    format = "file"
+  ),
+
+  # ===========================================================================
+  # Figures: Experiment 2
+  # ===========================================================================
+  tar_target(exp2_plot_combined, make_exp2_combined(exp2_summary_table)),
+  tar_target(
+    exp2_fig_combined,
+    {
+      dir.create("fig/exp2", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp2/exp2_combined.pdf", exp2_plot_combined,
+             width = fig_width, height = fig_height, dpi = fig_dpi)
+      "fig/exp2/exp2_combined.pdf"
+    },
+    format = "file"
+  ),
+  tar_target(
+    exp2_png_combined,
+    {
+      dir.create("fig/exp2", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp2/exp2_combined.png", exp2_plot_combined,
+             width = fig_width, height = fig_height, dpi = 200)
+      "fig/exp2/exp2_combined.png"
+    },
+    format = "file"
+  ),
+
+  # ===========================================================================
+  # Figures: Experiment 3
+  # ===========================================================================
+  tar_target(exp3_plot_combined, make_exp3_combined(exp3_summary_table)),
+  tar_target(
+    exp3_fig_combined,
+    {
+      dir.create("fig/exp3", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp3/exp3_combined.pdf", exp3_plot_combined,
+             width = fig_width, height = fig_height, dpi = fig_dpi)
+      "fig/exp3/exp3_combined.pdf"
+    },
+    format = "file"
+  ),
+  tar_target(
+    exp3_png_combined,
+    {
+      dir.create("fig/exp3", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp3/exp3_combined.png", exp3_plot_combined,
+             width = fig_width, height = fig_height, dpi = 200)
+      "fig/exp3/exp3_combined.png"
+    },
+    format = "file"
+  ),
+
+  # ===========================================================================
+  # Figures: Experiment 4
+  # ===========================================================================
+  tar_target(exp4_plot_combined, make_exp4_combined(exp4_summary_table)),
+  tar_target(
+    exp4_fig_combined,
+    {
+      dir.create("fig/exp4", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp4/exp4_combined.pdf", exp4_plot_combined,
+             width = fig_width, height = fig_height, dpi = fig_dpi)
+      "fig/exp4/exp4_combined.pdf"
+    },
+    format = "file"
+  ),
+  tar_target(
+    exp4_png_combined,
+    {
+      dir.create("fig/exp4", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp4/exp4_combined.png", exp4_plot_combined,
+             width = fig_width, height = fig_height, dpi = 200)
+      "fig/exp4/exp4_combined.png"
+    },
+    format = "file"
+  )
+)

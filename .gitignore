@@ -1,0 +1,20 @@
+# R session artifacts
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+Rplots.pdf
+
+# targets cache (regenerate with targets::tar_make())
+_targets/
+
+# Generated figures (regenerate with pipeline)
+fig/
+
+# macOS
+.DS_Store
+
+# Claude Code
+.claude/
+.cursorrules
+CLAUDE.md
