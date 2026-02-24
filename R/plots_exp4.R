@@ -8,8 +8,8 @@
 #   (c) Welfare, faceted by topology
 #   (d) Price volatility, faceted by topology
 #
-# Naive vs hybrid architecture across SP and entangled topologies,
-# medium and high load, varying N.
+# Three architectures (naive, hybrid EMA-only, hybrid full) across SP and
+# entangled topologies, medium and high load, varying N.
 # Greyscale-safe: linetype = architecture, colour = load level.
 # ---------------------------------------------------------------------------
 
@@ -24,16 +24,18 @@ suppressPackageStartupMessages({
 exp4_prepare <- function(df) {
   df %>%
     mutate(
-      architecture = factor(architecture, levels = c("naive", "hybrid")),
+      architecture = factor(architecture,
+                            levels = c("naive", "hybrid_ema", "hybrid"),
+                            labels = c("Naive", "Hybrid (EMA only)", "Hybrid (full)")),
       graph_type   = factor(graph_type, levels = c("sp", "entangled")),
       load_level   = factor(load_level, levels = c("medium", "high")),
       N            = as.integer(N)
     )
 }
 
-# Linetype + shape for architecture (solid/circle vs dashed/diamond)
-linetype_arch <- c("naive" = "solid", "hybrid" = "dashed")
-shape_arch    <- c("naive" = 16, "hybrid" = 5)
+# Linetype + shape for architecture (three levels)
+linetype_arch <- c("Naive" = "solid", "Hybrid (EMA only)" = "dotted", "Hybrid (full)" = "dashed")
+shape_arch    <- c("Naive" = 16, "Hybrid (EMA only)" = 2, "Hybrid (full)" = 5)
 
 # Shared legend guides
 exp4_guide_colour <- guide_legend(title = "Load level", order = 1)

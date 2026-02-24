@@ -8,8 +8,9 @@ Rplots.pdf
 # targets cache (regenerate with targets::tar_make())
 _targets/
 
-# Generated figures (regenerate with pipeline)
+# Generated figures and results (regenerate with pipeline)
 fig/
+results/
 
 # macOS
 .DS_Store

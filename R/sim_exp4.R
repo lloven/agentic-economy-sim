@@ -1,17 +1,17 @@
 # sim_exp4.R
 # ---------------------------------------------------------------------------
-# Experiment 4: Naive vs hybrid architecture
+# Experiment 4: Naive vs hybrid (EMA only) vs hybrid (full) architecture
 #
-# Compares the naive architecture (direct allocation on raw multi-tier
-# resources) with the hybrid architecture (integrator encapsulates subgraphs
-# into single-dimensional slices).  Varies architecture x topology
-# (sp/entangled) x load (medium/high) x N (20/40/60/80).
+# Compares three strategies:
+#   (1) Naive:      direct allocation on raw multi-tier resources
+#   (2) Hybrid-EMA: integrator with EMA price smoothing but efficiency = 1.0
+#   (3) Hybrid:     integrator with EMA + efficiency factor (demand reduction)
 #
-# The integrator reduces complementarity by abstracting multi-tier bundles
-# into a single slice resource with an efficiency_factor that lowers
-# effective execution-time demand.
+# Varies architecture x topology (sp/entangled) x load (medium/high)
+# x N (20/40/60/80).  The EMA-only ablation isolates the architectural
+# price-smoothing effect from the operational demand-reduction effect.
 #
-# Paper reference: Section VII-D, Table VI (Exp4).
+# Paper reference: Section VII-D, Table VI (Exp4), Supplementary Table VIII.
 # ---------------------------------------------------------------------------
 
 suppressPackageStartupMessages({
@@ -42,7 +42,7 @@ integrator_init <- function(beta = 0.8, margin = 0.1,
 
 #' Run a single Exp4 configuration (one seed).
 #'
-#' @param architecture      "naive" or "hybrid".
+#' @param architecture      "naive", "hybrid_ema", or "hybrid".
 #' @param graph_type        DAG topology: "sp" or "entangled".
 #' @param load_level        Load regime: "medium" or "high".
 #' @param N                 Number of agents.
@@ -61,7 +61,7 @@ integrator_init <- function(beta = 0.8, margin = 0.1,
 #' @param integ_efficiency  Integrator efficiency factor.
 #' @param integ_eta         Integrator slice price step size.
 #' @return A single-row tibble of summary metrics.
-exp4_run_single <- function(architecture = c("naive", "hybrid"),
+exp4_run_single <- function(architecture = c("naive", "hybrid_ema", "hybrid"),
                             graph_type = c("sp", "entangled"),
                             load_level = c("medium", "high"),
                             N = 50L, seed = 1L, n_rounds = 50L,
@@ -84,9 +84,12 @@ exp4_run_single <- function(architecture = c("naive", "hybrid"),
   prev_util        <- NULL
 
   ms_res     <- init_market_state(env)
+  # For hybrid_ema ablation: use integrator's EMA price smoothing but no
+  # efficiency-factor demand reduction (efficiency_factor = 1.0).
+  eff_init <- if (architecture == "hybrid_ema") 1.0 else integ_efficiency
   integrator <- integrator_init(
     beta = integ_beta, margin = integ_margin,
-    efficiency_factor = integ_efficiency, eta = integ_eta
+    efficiency_factor = eff_init, eta = integ_eta
   )
 
   # Pre-allocate per-round metric vectors
@@ -104,7 +107,7 @@ exp4_run_single <- function(architecture = c("naive", "hybrid"),
     util_hat  <- if (is.null(prev_util)) 0 else mean(prev_util$util, na.rm = TRUE)
 
     if (architecture == "naive") {
-      # -- Naive: direct multi-tier market clearing --
+      # -- Naive: direct multi-tier market clearing (no integrator) --
       cleared <- clear_multitier_market(
         tasks_all, env, util_hat, base_latency_bid, ms_res,
         alpha = alpha, p = p, lambda_l_default = lambda_l_default,
@@ -117,7 +120,7 @@ exp4_run_single <- function(architecture = c("naive", "hybrid"),
       slicePriceV[t]  <- NA_real_
 
     } else {
-      # -- Hybrid: integrator clears single-dimensional slice market --
+      # -- Hybrid / Hybrid-EMA: integrator clears single-dimensional slice market --
       ic <- integrator_clear(
         tasks_all, env, util_hat, base_latency_bid, ms_res$success_model,
         integrator,
@@ -143,8 +146,9 @@ exp4_run_single <- function(architecture = c("naive", "hybrid"),
         value_base = as.numeric(value_base)
       )
 
-    # Execute: pass efficiency_factor for hybrid mode so the integrator's
-    # internal scheduling reduces per-task resource footprint
+    # Execute: pass efficiency_factor only for full hybrid mode so the
+    # integrator's internal scheduling reduces per-task resource footprint.
+    # hybrid_ema uses EMA price smoothing but no execution-time demand reduction.
     eff_factor <- if (architecture == "hybrid") integrator$efficiency_factor else NULL
     results_t  <- execute_allocation(allocation, env,
                                      efficiency_factor = eff_factor)

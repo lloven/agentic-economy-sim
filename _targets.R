@@ -131,12 +131,12 @@ list(
   tar_target(exp3_summary_table, exp3_aggregate(exp3_results_raw)),
 
   # ===========================================================================
-  # Experiment 4: Naive vs hybrid architecture
+  # Experiment 4: Naive vs hybrid (EMA only) vs hybrid (full) architecture
   # ===========================================================================
   tar_target(
     exp4_param_grid,
     tidyr::expand_grid(
-      architecture = c("naive", "hybrid"),
+      architecture = c("naive", "hybrid_ema", "hybrid"),
       graph_type   = c("sp", "entangled"),
       load_level   = c("medium", "high"),
       N            = c(20L, 40L, 60L, 80L),
