@@ -2,15 +2,14 @@
 # ---------------------------------------------------------------------------
 # Experiment 4 figures -- IEEE TSC style, single-column (~3.5 in width).
 #
-# Four-panel combined figure:
-#   (a) Latency (median with p95 error bars), faceted by topology
-#   (b) Drop rate, faceted by topology
-#   (c) Welfare, faceted by topology
-#   (d) Price volatility, faceted by topology
+# Four-panel combined figure with bootstrap 95% CIs:
+#   (a) Latency (median with CI), faceted by topology
+#   (b) Drop rate (with CI), faceted by topology
+#   (c) Welfare (with CI), faceted by topology
+#   (d) Price volatility (with CI), faceted by topology
 #
 # Three architectures (naive, hybrid EMA-only, hybrid full) across SP and
 # entangled topologies, medium and high load, varying N.
-# Greyscale-safe: linetype = architecture, colour = load level.
 # ---------------------------------------------------------------------------
 
 suppressPackageStartupMessages({
@@ -20,13 +19,42 @@ suppressPackageStartupMessages({
 })
 
 
-#' Prepare Exp4 summary data for plotting.
-exp4_prepare <- function(df) {
+#' Prepare Exp4 raw data with bootstrap CIs for plotting.
+exp4_prepare <- function(raw_df) {
+  metrics <- c("median_latency", "p95_latency", "drop_rate",
+               "welfare", "mean_price_volatility", "efficiency")
+
+  if ("seed" %in% names(raw_df)) {
+    df <- raw_df %>%
+      group_by(architecture, graph_type, load_level, N) %>%
+      summarise(
+        across(
+          any_of(metrics),
+          list(
+            mean = \(x) bootstrap_ci(x)$mean,
+            lo   = \(x) bootstrap_ci(x)$lo,
+            hi   = \(x) bootstrap_ci(x)$hi
+          ),
+          .names = "{.col}_{.fn}"
+        ),
+        .groups = "drop"
+      )
+  } else {
+    df <- raw_df
+    for (m in metrics) {
+      if (m %in% names(df)) {
+        df[[paste0(m, "_mean")]] <- df[[m]]
+        df[[paste0(m, "_lo")]]   <- df[[m]]
+        df[[paste0(m, "_hi")]]   <- df[[m]]
+      }
+    }
+  }
+
   df %>%
     mutate(
       architecture = factor(architecture,
                             levels = c("naive", "hybrid_ema", "hybrid"),
-                            labels = c("Naive", "Hybrid (EMA only)", "Hybrid (full)")),
+                            labels = c("Naive", "Hybrid EMA", "Hybrid full")),
       graph_type   = factor(graph_type, levels = c("sp", "entangled")),
       load_level   = factor(load_level, levels = c("medium", "high")),
       N            = as.integer(N)
@@ -34,24 +62,23 @@ exp4_prepare <- function(df) {
 }
 
 # Linetype + shape for architecture (three levels)
-linetype_arch <- c("Naive" = "solid", "Hybrid (EMA only)" = "dotted", "Hybrid (full)" = "dashed")
-shape_arch    <- c("Naive" = 16, "Hybrid (EMA only)" = 2, "Hybrid (full)" = 5)
+linetype_arch <- c("Naive" = "solid", "Hybrid EMA" = "dotted", "Hybrid full" = "dashed")
+shape_arch    <- c("Naive" = 16, "Hybrid EMA" = 2, "Hybrid full" = 5)
 
-# Shared legend guides
-exp4_guide_colour <- guide_legend(title = "Load level", order = 1)
-exp4_guide_arch   <- guide_legend(title = "Architecture", order = 2)
+# Shared legend guides (no titles to save horizontal space)
+exp4_guide_colour <- guide_legend(title = NULL, order = 1)
+exp4_guide_arch   <- guide_legend(title = NULL, order = 2)
 
-#' Panel (a): Median latency with p95 error bars.
+#' Panel (a): Median latency with bootstrap 95% CI.
 plot_exp4_latency <- function(df) {
-  x <- exp4_prepare(df)
-  ggplot(x, aes(x = N, y = median_latency,
+  ggplot(df, aes(x = N, y = median_latency_mean,
                 colour = load_level, linetype = architecture,
                 shape = architecture,
                 group = interaction(architecture, load_level))) +
-    geom_line(linewidth = 0.8) +
-    geom_point(size = 2.0) +
-    geom_errorbar(aes(ymin = median_latency, ymax = p95_latency),
-                  linewidth = 0.5, width = 2) +
+    geom_line(linewidth = 1.0) +
+    geom_point(size = 2.5) +
+    geom_errorbar(aes(ymin = median_latency_lo, ymax = median_latency_hi),
+                  linewidth = 0.6, width = 2) +
     facet_wrap(~ graph_type, scales = "free_y",
                labeller = labeller(graph_type = c(sp = "SP", entangled = "Entangled"))) +
     scale_colour_manual(values = palette_load[c("medium", "high")],
@@ -62,15 +89,16 @@ plot_exp4_latency <- function(df) {
     theme_ieee()
 }
 
-#' Panel (b): Drop rate.
+#' Panel (b): Drop rate with bootstrap 95% CI.
 plot_exp4_drop <- function(df) {
-  x <- exp4_prepare(df)
-  ggplot(x, aes(x = N, y = drop_rate,
+  ggplot(df, aes(x = N, y = drop_rate_mean,
                 colour = load_level, linetype = architecture,
                 shape = architecture,
                 group = interaction(architecture, load_level))) +
-    geom_line(linewidth = 0.8) +
-    geom_point(size = 2.0) +
+    geom_line(linewidth = 1.0) +
+    geom_point(size = 2.5) +
+    geom_errorbar(aes(ymin = drop_rate_lo, ymax = drop_rate_hi),
+                  linewidth = 0.6, width = 2) +
     facet_wrap(~ graph_type, scales = "free_y",
                labeller = labeller(graph_type = c(sp = "SP", entangled = "Entangled"))) +
     scale_colour_manual(values = palette_load[c("medium", "high")],
@@ -82,15 +110,16 @@ plot_exp4_drop <- function(df) {
     theme_ieee()
 }
 
-#' Panel (c): Welfare.
+#' Panel (c): Welfare with bootstrap 95% CI.
 plot_exp4_welfare <- function(df) {
-  x <- exp4_prepare(df)
-  ggplot(x, aes(x = N, y = welfare,
+  ggplot(df, aes(x = N, y = welfare_mean,
                 colour = load_level, linetype = architecture,
                 shape = architecture,
                 group = interaction(architecture, load_level))) +
-    geom_line(linewidth = 0.8) +
-    geom_point(size = 2.0) +
+    geom_line(linewidth = 1.0) +
+    geom_point(size = 2.5) +
+    geom_errorbar(aes(ymin = welfare_lo, ymax = welfare_hi),
+                  linewidth = 0.6, width = 2) +
     facet_wrap(~ graph_type, scales = "free_y",
                labeller = labeller(graph_type = c(sp = "SP", entangled = "Entangled"))) +
     scale_colour_manual(values = palette_load[c("medium", "high")],
@@ -101,15 +130,17 @@ plot_exp4_welfare <- function(df) {
     theme_ieee()
 }
 
-#' Panel (d): Price volatility.
+#' Panel (d): Price volatility with bootstrap 95% CI.
 plot_exp4_volatility <- function(df) {
-  x <- exp4_prepare(df)
-  ggplot(x, aes(x = N, y = mean_price_volatility,
+  ggplot(df, aes(x = N, y = mean_price_volatility_mean,
                 colour = load_level, linetype = architecture,
                 shape = architecture,
                 group = interaction(architecture, load_level))) +
-    geom_line(linewidth = 0.8) +
-    geom_point(size = 2.0) +
+    geom_line(linewidth = 1.0) +
+    geom_point(size = 2.5) +
+    geom_errorbar(aes(ymin = mean_price_volatility_lo,
+                      ymax = mean_price_volatility_hi),
+                  linewidth = 0.6, width = 2) +
     facet_wrap(~ graph_type, scales = "free_y",
                labeller = labeller(graph_type = c(sp = "SP", entangled = "Entangled"))) +
     scale_colour_manual(values = palette_load[c("medium", "high")],
@@ -122,15 +153,15 @@ plot_exp4_volatility <- function(df) {
 }
 
 #' Combined 2x2 multi-panel figure for Exp4.
-#'
-#' @param df Summary tibble from exp4_aggregate().
-#' @return A patchwork object.
-make_exp4_combined <- function(df) {
+make_exp4_combined <- function(raw_df) {
+  df <- exp4_prepare(raw_df)
+
   no_legend <- theme(legend.position = "none")
   top_legend <- theme(legend.position = "top",
                       legend.justification = "center",
-                      legend.direction = "horizontal",
-                      legend.box = "vertical")
+                      legend.direction = "vertical",
+                      legend.box = "horizontal",
+                      legend.box.just = "center")
   no_xaxis <- theme(axis.title.x = element_blank(),
                     axis.text.x  = element_blank(),
                     axis.ticks.x = element_blank())
@@ -140,9 +171,6 @@ make_exp4_combined <- function(df) {
   p_wel  <- plot_exp4_welfare(df)    + no_legend
   p_vol  <- plot_exp4_volatility(df) + no_legend
 
-  (p_lat + p_drop + p_wel + p_vol +
-    plot_layout(ncol = 2, nrow = 2)) &
-    theme(strip.text = element_text(size = rel(0.75), face = "bold"),
-          panel.spacing.x = unit(3, "pt"),
-          plot.margin = margin(2, 2, 2, 2))
+  p_lat + p_drop + p_wel + p_vol +
+    plot_layout(ncol = 2, nrow = 2)
 }

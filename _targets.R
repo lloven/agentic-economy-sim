@@ -17,7 +17,7 @@ library(tarchetypes)
 library(tidyverse)
 
 tar_option_set(
-  packages = c("tidyverse", "RColorBrewer", "patchwork", "scales", "future")
+  packages = c("tidyverse", "RColorBrewer", "patchwork", "scales", "future", "boot")
 )
 
 # Auto-source all R/ files (sim_helpers, sim_market, experiments, plots)
@@ -167,9 +167,94 @@ list(
   tar_target(exp4_summary_table, exp4_aggregate(exp4_results_raw)),
 
   # ===========================================================================
+  # Experiment 5: Hybrid x Governance interaction (ablation completion)
+  # ===========================================================================
+  tar_target(
+    exp5_param_grid,
+    tidyr::expand_grid(
+      architecture = c("naive", "hybrid"),
+      policy       = c("none", "strict"),
+      graph_type   = c("tree", "sp", "entangled"),
+      load_level   = c("medium", "high"),
+      seed         = seq_len(n_seeds)
+    )
+  ),
+  tar_target(
+    exp5_results_raw,
+    exp5_run_single(
+      architecture     = exp5_param_grid$architecture,
+      policy           = exp5_param_grid$policy,
+      graph_type       = exp5_param_grid$graph_type,
+      load_level       = exp5_param_grid$load_level,
+      N                = n_agents,
+      seed             = exp5_param_grid$seed,
+      n_rounds         = n_rounds,
+      deadlines        = task_deadlines,
+      lambda_l_default = lambda_l,
+      integ_efficiency = ifelse(
+        exp5_param_grid$graph_type == "entangled",
+        integ_efficiency_ent,
+        integ_efficiency_sp
+      ),
+      integ_eta        = integ_eta
+    ),
+    pattern   = map(exp5_param_grid),
+    iteration = "vector"
+  ),
+  tar_target(exp5_summary_table, exp5_aggregate(exp5_results_raw)),
+
+  # ===========================================================================
+  # Experiment 6: Mechanism Ablation
+  # ===========================================================================
+  tar_target(
+    exp6_param_grid,
+    tidyr::expand_grid(
+      mechanism    = c("random", "edf", "greedy_ev", "market"),
+      architecture = c("naive", "hybrid"),
+      graph_type   = c("tree", "sp", "entangled"),
+      load_level   = c("medium", "high"),
+      seed         = seq_len(n_seeds)
+    )
+  ),
+  tar_target(
+    exp6_results_raw,
+    exp6_run_single(
+      mechanism        = exp6_param_grid$mechanism,
+      architecture     = exp6_param_grid$architecture,
+      graph_type       = exp6_param_grid$graph_type,
+      load_level       = exp6_param_grid$load_level,
+      N                = n_agents,
+      seed             = exp6_param_grid$seed,
+      n_rounds         = n_rounds,
+      deadlines        = task_deadlines,
+      lambda_l_default = lambda_l,
+      integ_efficiency = ifelse(
+        exp6_param_grid$graph_type == "entangled",
+        integ_efficiency_ent,
+        integ_efficiency_sp
+      ),
+      integ_eta        = integ_eta
+    ),
+    pattern   = map(exp6_param_grid),
+    iteration = "vector"
+  ),
+  tar_target(exp6_summary_table, exp6_aggregate(exp6_results_raw)),
+
+  # ===========================================================================
+  # Statistical analysis (all experiments)
+  # ===========================================================================
+  tar_target(stats_exp1, stat_exp1(bind_rows(exp1_results_raw))),
+  tar_target(stats_exp2, stat_exp2(bind_rows(exp2_results_raw))),
+  tar_target(stats_exp3, stat_exp3(bind_rows(exp3_results_raw))),
+  tar_target(stats_exp4, stat_exp4(bind_rows(exp4_results_raw))),
+  tar_target(stats_exp5, stat_exp5(bind_rows(exp5_results_raw))),
+  tar_target(stats_exp6, stat_exp6(bind_rows(exp6_results_raw))),
+
+  # ===========================================================================
   # Figures: Experiment 1
   # ===========================================================================
-  tar_target(exp1_plot_combined, make_exp1_combined(exp1_summary_table)),
+  tar_target(exp1_plot_combined,
+             make_exp1_combined(bind_rows(exp1_results_raw))),
   tar_target(
     exp1_fig_combined,
     {
@@ -194,7 +279,8 @@ list(
   # ===========================================================================
   # Figures: Experiment 2
   # ===========================================================================
-  tar_target(exp2_plot_combined, make_exp2_combined(exp2_summary_table)),
+  tar_target(exp2_plot_combined,
+             make_exp2_combined(bind_rows(exp2_results_raw))),
   tar_target(
     exp2_fig_combined,
     {
@@ -219,7 +305,8 @@ list(
   # ===========================================================================
   # Figures: Experiment 3
   # ===========================================================================
-  tar_target(exp3_plot_combined, make_exp3_combined(exp3_summary_table)),
+  tar_target(exp3_plot_combined,
+             make_exp3_combined(bind_rows(exp3_results_raw))),
   tar_target(
     exp3_fig_combined,
     {
@@ -244,7 +331,8 @@ list(
   # ===========================================================================
   # Figures: Experiment 4
   # ===========================================================================
-  tar_target(exp4_plot_combined, make_exp4_combined(exp4_summary_table)),
+  tar_target(exp4_plot_combined,
+             make_exp4_combined(bind_rows(exp4_results_raw))),
   tar_target(
     exp4_fig_combined,
     {
@@ -262,6 +350,58 @@ list(
       ggsave("fig/exp4/exp4_combined.png", exp4_plot_combined,
              width = fig_width, height = fig_height, dpi = 200)
       "fig/exp4/exp4_combined.png"
+    },
+    format = "file"
+  ),
+
+  # ===========================================================================
+  # Figures: Experiment 5
+  # ===========================================================================
+  tar_target(exp5_plot_combined,
+             make_exp5_combined(bind_rows(exp5_results_raw))),
+  tar_target(
+    exp5_fig_combined,
+    {
+      dir.create("fig/exp5", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp5/exp5_combined.pdf", exp5_plot_combined,
+             width = fig_width, height = fig_height, dpi = fig_dpi)
+      "fig/exp5/exp5_combined.pdf"
+    },
+    format = "file"
+  ),
+  tar_target(
+    exp5_png_combined,
+    {
+      dir.create("fig/exp5", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp5/exp5_combined.png", exp5_plot_combined,
+             width = fig_width, height = fig_height, dpi = 200)
+      "fig/exp5/exp5_combined.png"
+    },
+    format = "file"
+  ),
+
+  # ===========================================================================
+  # Figures: Experiment 6
+  # ===========================================================================
+  tar_target(exp6_plot_combined,
+             make_exp6_combined(bind_rows(exp6_results_raw))),
+  tar_target(
+    exp6_fig_combined,
+    {
+      dir.create("fig/exp6", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp6/exp6_combined.pdf", exp6_plot_combined,
+             width = fig_width, height = fig_height, dpi = fig_dpi)
+      "fig/exp6/exp6_combined.pdf"
+    },
+    format = "file"
+  ),
+  tar_target(
+    exp6_png_combined,
+    {
+      dir.create("fig/exp6", recursive = TRUE, showWarnings = FALSE)
+      ggsave("fig/exp6/exp6_combined.png", exp6_plot_combined,
+             width = fig_width, height = fig_height, dpi = 200)
+      "fig/exp6/exp6_combined.png"
     },
     format = "file"
   )
