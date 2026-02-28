@@ -2,11 +2,9 @@
 # ---------------------------------------------------------------------------
 # Experiment 4 figures -- IEEE TSC style, single-column (~3.5 in width).
 #
-# Four-panel combined figure with bootstrap 95% CIs:
-#   (a) Latency (median with CI), faceted by topology
-#   (b) Drop rate (with CI), faceted by topology
-#   (c) Welfare (with CI), faceted by topology
-#   (d) Price volatility (with CI), faceted by topology
+# Two vertical figures (2 panels each, 2 topology facets per panel):
+#   Figure A: Latency + Drop rate (operational metrics)
+#   Figure B: Welfare + Price volatility (economic metrics)
 #
 # Three architectures (naive, hybrid EMA-only, hybrid full) across SP and
 # entangled topologies, medium and high load, varying N.
@@ -152,25 +150,42 @@ plot_exp4_volatility <- function(df) {
     theme_ieee()
 }
 
-#' Combined 2x2 multi-panel figure for Exp4.
-make_exp4_combined <- function(raw_df) {
+#' Exp4 figure A (vertical): Latency + Drop rate.
+make_exp4_combined_a <- function(raw_df) {
   df <- exp4_prepare(raw_df)
 
-  no_legend <- theme(legend.position = "none")
   top_legend <- theme(legend.position = "top",
                       legend.justification = "center",
                       legend.direction = "vertical",
                       legend.box = "horizontal",
                       legend.box.just = "center")
+  no_legend <- theme(legend.position = "none")
   no_xaxis <- theme(axis.title.x = element_blank(),
                     axis.text.x  = element_blank(),
                     axis.ticks.x = element_blank())
 
-  p_lat  <- plot_exp4_latency(df)    + top_legend + no_xaxis
-  p_drop <- plot_exp4_drop(df)       + no_legend  + no_xaxis
-  p_wel  <- plot_exp4_welfare(df)    + no_legend
-  p_vol  <- plot_exp4_volatility(df) + no_legend
+  p_lat  <- plot_exp4_latency(df) + top_legend + no_xaxis
+  p_drop <- plot_exp4_drop(df)    + no_legend
 
-  p_lat + p_drop + p_wel + p_vol +
-    plot_layout(ncol = 2, nrow = 2)
+  p_lat / p_drop
+}
+
+#' Exp4 figure B (vertical): Welfare + Price volatility.
+make_exp4_combined_b <- function(raw_df) {
+  df <- exp4_prepare(raw_df)
+
+  top_legend <- theme(legend.position = "top",
+                      legend.justification = "center",
+                      legend.direction = "vertical",
+                      legend.box = "horizontal",
+                      legend.box.just = "center")
+  no_legend <- theme(legend.position = "none")
+  no_xaxis <- theme(axis.title.x = element_blank(),
+                    axis.text.x  = element_blank(),
+                    axis.ticks.x = element_blank())
+
+  p_wel <- plot_exp4_welfare(df)    + top_legend + no_xaxis
+  p_vol <- plot_exp4_volatility(df) + no_legend
+
+  p_wel / p_vol
 }

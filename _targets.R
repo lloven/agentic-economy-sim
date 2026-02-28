@@ -329,27 +329,29 @@ list(
   ),
 
   # ===========================================================================
-  # Figures: Experiment 4
+  # Figures: Experiment 4 (two vertical figures, 4 facets each)
   # ===========================================================================
-  tar_target(exp4_plot_combined,
-             make_exp4_combined(bind_rows(exp4_results_raw))),
+  tar_target(exp4_plot_combined_a,
+             make_exp4_combined_a(bind_rows(exp4_results_raw))),
+  tar_target(exp4_plot_combined_b,
+             make_exp4_combined_b(bind_rows(exp4_results_raw))),
   tar_target(
-    exp4_fig_combined,
+    exp4_fig_combined_a,
     {
       dir.create("fig/exp4", recursive = TRUE, showWarnings = FALSE)
-      ggsave("fig/exp4/exp4_combined.pdf", exp4_plot_combined,
+      ggsave("fig/exp4/exp4_combined_a.pdf", exp4_plot_combined_a,
              width = fig_width, height = fig_height, dpi = fig_dpi)
-      "fig/exp4/exp4_combined.pdf"
+      "fig/exp4/exp4_combined_a.pdf"
     },
     format = "file"
   ),
   tar_target(
-    exp4_png_combined,
+    exp4_fig_combined_b,
     {
       dir.create("fig/exp4", recursive = TRUE, showWarnings = FALSE)
-      ggsave("fig/exp4/exp4_combined.png", exp4_plot_combined,
-             width = fig_width, height = fig_height, dpi = 200)
-      "fig/exp4/exp4_combined.png"
+      ggsave("fig/exp4/exp4_combined_b.pdf", exp4_plot_combined_b,
+             width = fig_width, height = fig_height, dpi = fig_dpi)
+      "fig/exp4/exp4_combined_b.pdf"
     },
     format = "file"
   ),
